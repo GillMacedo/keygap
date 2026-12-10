@@ -79,3 +79,33 @@ func TestStdinAndDirectory(t *testing.T) {
 		t.Errorf("directory:\n%s%s", r.stdout, r.stderr)
 	}
 }
+
+func TestGitHubFormat(t *testing.T) {
+	r := runTool(t, "--format", "github", brokenFile)
+	if r.code != 1 {
+		t.Fatalf("exit %d: %s", r.code, r.stderr)
+	}
+	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("got %d lines, want 6:\n%s", len(lines), r.stdout)
+	}
+	wantPrefixes := []string{
+		"::error file=" + brokenFile + ",line=73,title=missing-key::",
+		"::error file=" + brokenFile + ",line=78,title=binary-data-key::",
+		"::error file=" + brokenFile + ",line=81,title=wrong-namespace::",
+		"::error file=" + brokenFile + ",line=85,title=subpath-not-in-volume::",
+		"::error file=" + brokenFile + ",line=124,title=missing-object::",
+		"::warning file=" + brokenFile + ",line=94,title=may-be-missing::",
+	}
+	for i, prefix := range wantPrefixes {
+		if !strings.HasPrefix(lines[i], prefix) {
+			t.Errorf("line %d = %q, want prefix %q", i, lines[i], prefix)
+		}
+	}
+	if r := runTool(t, "--format", "github", "--fail-on", "never", brokenFile); r.code != 0 {
+		t.Errorf("--fail-on never: exit %d", r.code)
+	}
+	if r := runTool(t, "--format", "github", fixedFile); r.code != 0 || r.stdout != "" {
+		t.Errorf("fixedFile: exit %d, stdout=%q", r.code, r.stdout)
+	}
+}

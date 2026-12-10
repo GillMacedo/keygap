@@ -67,7 +67,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ns := fs.String("namespace", "default", "namespace of objects that don't set one (what kubectl apply -n would use)")
 	fs.StringVar(ns, "n", "default", "short for --namespace")
 	failOn := fs.String("fail-on", "error", "exit 1 on findings at or above this severity: error, warn or never")
-	format := fs.String("format", "text", "output format: text or json")
+	format := fs.String("format", "text", "output format: text, json or github")
 	var exists existsFlag
 	fs.Var(&exists, "exists", "a ConfigMap or Secret created outside these files, as KIND/NAME or KIND/NAMESPACE/NAME (repeatable); its keys aren't checked")
 	showVersion := fs.Bool("version", false, "print the version and exit")
@@ -89,8 +89,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "keygap: --fail-on must be error, warn or never, got %q\n", *failOn)
 		return 2
 	}
-	if *format != "text" && *format != "json" {
-		fmt.Fprintf(stderr, "keygap: --format must be text or json, got %q\n", *format)
+	if *format != "text" && *format != "json" && *format != "github" {
+		fmt.Fprintf(stderr, "keygap: --format must be text, json or github, got %q\n", *format)
 		return 2
 	}
 	if *ns == "" {
@@ -111,11 +111,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "keygap: can't trust the input, nothing was reported: %v\n", err)
 		return 2
 	}
-	if *format == "json" {
+	switch *format {
+	case "json":
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		enc.Encode(rep)
-	} else {
+	case "github":
+		writeGitHub(stdout, rep)
+	default:
 		writeText(stdout, rep)
 	}
 	return exitCode(rep.Findings, *failOn)
@@ -267,4 +270,42 @@ func writeText(w io.Writer, r *report) {
 		return
 	}
 	fmt.Fprintf(w, "%s, %s\n", plural(errs, "error", "errors"), plural(warns, "warning", "warnings"))
+}
+
+func escapeGitHubData(s string) string {
+	r := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
+	return r.Replace(s)
+}
+
+func escapeGitHubProp(s string) string {
+	r := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
+	return r.Replace(s)
+}
+
+func writeGitHub(w io.Writer, r *report) {
+	for _, f := range r.Findings {
+		level := "warning"
+		if f.Severity == "ERROR" {
+			level = "error"
+		}
+		var props []string
+		if f.File != "" {
+			props = append(props, "file="+escapeGitHubProp(f.File))
+		}
+		if f.Line > 0 {
+			props = append(props, fmt.Sprintf("line=%d", f.Line))
+		}
+		if f.Code != "" {
+			props = append(props, "title="+escapeGitHubProp(f.Code))
+		}
+		msg := f.Message
+		if f.Fix != "" {
+			msg += " (fix: " + f.Fix + ")"
+		}
+		if len(props) > 0 {
+			fmt.Fprintf(w, "::%s %s::%s\n", level, strings.Join(props, ","), escapeGitHubData(msg))
+		} else {
+			fmt.Fprintf(w, "::%s::%s\n", level, escapeGitHubData(msg))
+		}
+	}
 }
