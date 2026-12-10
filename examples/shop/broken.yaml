@@ -1,0 +1,129 @@
+# A made-up checkout service, as kubectl kustomize would render it.
+# It has six common reference mistakes; fixed.yaml is the corrected version.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: checkout-config-7g2m9h8c5f
+  namespace: shop
+data:
+  LOG_LEVEL: info
+  PAYMENT_TIMEOUT: 5s
+  config.yml: |
+    listen: :8080
+    upstream: http://payments.payments.svc:8080
+binaryData:
+  GEOIP_DB: bm90IGEgcmVhbCBkYXRhYmFzZQo=
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: checkout-flags
+  namespace: payments
+data:
+  NEW_CART: "true"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: checkout-db
+  namespace: shop
+type: Opaque
+stringData:
+  host: postgres.shop.svc
+  user: checkout
+  password: example-only
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  secretName: checkout-tls
+  dnsNames: [checkout.example.test]
+  issuerRef:
+    name: letsencrypt
+    kind: ClusterIssuer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+  namespace: shop
+spec:
+  selector:
+    matchLabels: {app: checkout}
+  template:
+    metadata:
+      labels: {app: checkout}
+    spec:
+      containers:
+        - name: api
+          image: registry.example.test/checkout:1.4.2
+          env:
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: checkout-config-7g2m9h8c5f
+                  key: LOG_LEVEL
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: checkout-db
+                  key: pasword
+            - name: GEOIP_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: checkout-config-7g2m9h8c5f
+                  key: GEOIP_DB
+          envFrom:
+            - configMapRef:
+                name: checkout-flags
+          volumeMounts:
+            - name: config
+              mountPath: /etc/checkout/config.yaml
+              subPath: config.yaml
+            - name: tls
+              mountPath: /etc/checkout/tls
+      volumes:
+        - name: config
+          configMap:
+            name: checkout-config-7g2m9h8c5f
+        - name: tls
+          secret:
+            secretName: checkout-tls
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+              - key: ca.crt
+                path: ca.crt
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: checkout-cleanup
+  namespace: shop
+spec:
+  schedule: "17 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: cleanup
+              image: registry.example.test/checkout:1.4.2
+              args: [cleanup]
+              env:
+                - name: PAYMENT_TIMEOUT
+                  valueFrom:
+                    configMapKeyRef:
+                      name: checkout-config
+                      key: PAYMENT_TIMEOUT
+                - name: DB_HOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: checkout-db
+                      key: host

@@ -1,0 +1,14 @@
+{
+  "name": "keygap-marketplace",
+  "description": "Marketplace for keygap, which checks ConfigMap and Secret references in rendered Kubernetes manifests the way kubelet resolves them.",
+  "owner": {
+    "name": "Giulliano Macedo"
+  },
+  "plugins": [
+    {
+      "name": "keygap",
+      "source": "./plugin",
+      "description": "Find env, envFrom, volume and subPath references to ConfigMap and Secret keys that don't exist, before CreateContainerConfigError or a stuck ContainerCreating."
+    }
+  ]
+}
