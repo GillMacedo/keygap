@@ -83,6 +83,45 @@ func codes(rep report) []string {
 
 func pod(spec string) string { return deployHead + spec }
 
+func TestExternalSecretTemplateKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name, target string
+		known        bool
+	}{
+		{"default replace", "{template: {data: {rendered: redacted}}}", true},
+		{"explicit replace", "{template: {mergePolicy: Replace, data: {rendered: redacted}}}", true},
+		{"template from", "{template: {data: {rendered: redacted}, templateFrom: [{configMap: {name: config}}]}}", false},
+		{"merged data", "{template: {mergePolicy: Merge, data: {rendered: redacted}}}", false},
+		{"merged secret", "{creationPolicy: Merge, template: {data: {rendered: redacted}}}", false},
+		{"create or merge", "{creationPolicy: CreateOrMerge, template: {data: {rendered: redacted}}}", false},
+		{"empty sources", "{template: {templateFrom: [], data: {rendered: redacted}}}", true},
+		{"no template data", "{template: {}}", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manifest := `apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: ext, namespace: app}
+spec:
+  data: [{secretKey: raw, remoteRef: {key: example}}]
+  dataFrom: [{extract: {key: more}}]
+  target: ` + tc.target + "\n---\n" + pod(`      containers:
+        - name: web
+          env:
+            - {name: A, valueFrom: {secretKeyRef: {name: ext, key: rendered}}}
+            - {name: B, valueFrom: {secretKeyRef: {name: ext, key: raw}}}
+`)
+			code, rep, stderr := runKeygap(t, map[string]string{"input.yaml": manifest})
+			if tc.known {
+				if code != 1 || !reflect.DeepEqual(codes(rep), []string{"ERROR missing-key"}) || !strings.Contains(rep.Findings[0].Message, "raw") {
+					t.Fatalf("wanted only the replaced key reported: %+v, %s", rep, stderr)
+				}
+			} else if code != 0 || len(rep.Findings) != 0 || len(rep.Notes.KeysUnknown) != 2 {
+				t.Fatalf("wanted unchecked keys: %+v, %s", rep, stderr)
+			}
+		})
+	}
+}
+
 func TestRules(t *testing.T) {
 	cases := []struct {
 		name  string

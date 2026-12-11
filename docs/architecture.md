@@ -15,5 +15,7 @@ From the Kubernetes source, master branch, December 2026:
 - `pkg/volume/configmap/configmap.go` and `pkg/volume/secret/secret.go`, `MakePayload`: without `items` every key becomes a file (ConfigMaps include `binaryData`); with `items` a missing key fails the mount (`configmap references non-existent config key`, `references non-existent secret key`) unless `optional`.
 - `pkg/volume/projected/projected.go`: each configMap and secret source follows the same rules.
 
+For ExternalSecrets, the [controller’s template application](https://github.com/external-secrets/external-secrets/blob/main/pkg/controllers/externalsecret/externalsecret_controller_template.go) uses only the output keys in a nonempty replacement template’s `data` when there are no `templateFrom` sources and the creation policy does not preserve existing keys.
+
 ## Decisions
 See `docs/decisions/`.

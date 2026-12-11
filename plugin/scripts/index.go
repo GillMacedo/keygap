@@ -154,9 +154,27 @@ func buildIndex(objs []*object, defNS string, exists []objKey) (*index, error) {
 				name = n
 			}
 			s := &source{kind: "Secret", namespace: ns, name: name, from: "ExternalSecret", file: o.file, line: o.line, keys: map[string]string{}}
-			// Keys are known only from a plain data list. dataFrom, a template
-			// or merging into an existing Secret add keys keygap can't see.
-			s.keysKnown = spec.get("dataFrom") == nil && spec.path("target", "template") == nil && policy != "Merge"
+			template := spec.path("target", "template")
+			mergesSecret := policy == "Merge" || policy == "CreateOrMerge"
+			if template != nil {
+				// Replace uses the template's output keys, even for dataFrom input.
+				data := template.get("data")
+				from := template.get("templateFrom")
+				policyField := template.get("mergePolicy")
+				merge, _ := policyField.str()
+				replaces := policyField == nil || merge == "Replace"
+				noSources := from == nil || (from.kind == vSeq && len(from.items) == 0)
+				hasDataKeys := data != nil && data.kind == vMap && len(data.keys) > 0
+				s.keysKnown = !mergesSecret && replaces && noSources && hasDataKeys
+				if s.keysKnown {
+					if err := addKeys(s, data, "spec.target.template.data", where); err != nil {
+						return nil, err
+					}
+				}
+				ix.add(s)
+				continue
+			}
+			s.keysKnown = !mergesSecret && spec.get("dataFrom") == nil
 			if d := spec.get("data"); d != nil && d.kind == vSeq {
 				for _, it := range d.items {
 					if k, ok := it.get("secretKey").str(); ok {
