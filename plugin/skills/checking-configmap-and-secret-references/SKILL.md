@@ -45,7 +45,7 @@ Add `--format json` for machine-readable output, `--fail-on warn` to fail on war
 
 1. Errors first: file and line, the workload and container, the reference, what kubelet will do, and the fix.
 2. Then warnings, saying what you'd need to know to clear each.
-3. Say what wasn't checked: references to objects passed with `--exists`, keys of ExternalSecrets with `dataFrom` or templates, `subPathExpr` mounts, and optional references kubelet will skip.
+3. Say what wasn't checked: references to objects passed with `--exists`, ExternalSecret keys marked unknown in the report (such as keys merged from another source), `subPathExpr` mounts, and optional references kubelet will skip.
 
 ## Don't
 
